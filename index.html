@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Premium Calc-Bird</title>
+    <style>
+        :root {
+            --bg-color: #0b0b0b;
+            --calc-bg: #000000;
+            --btn-gray: #333333;
+            --btn-light: #a5a5a5;
+            --btn-orange: #ff9f0a;
+        }
+
+        body { 
+            font-family: -apple-system, sans-serif;
+            display: flex; justify-content: center; align-items: center; 
+            height: 100vh; background: var(--bg-color); margin: 0; overflow: hidden;
+            user-select: none;
+        }
+        
+        /* --- Taschenrechner Style --- */
+        #calculator { 
+            width: 340px; background: #000; padding: 20px; 
+            border-radius: 40px; box-shadow: 0 20px 60px rgba(0,0,0,0.8); 
+        }
+        #display { 
+            width: 100%; height: 100px; background: transparent; border: none; 
+            color: white; font-size: 70px; text-align: right; padding: 10px; 
+            box-sizing: border-box; outline: none; font-weight: 200;
+        }
+        .buttons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+        button { aspect-ratio: 1; border: none; border-radius: 50%; font-size: 30px; cursor: pointer; transition: filter 0.1s; }
+        button:active { filter: brightness(1.6); }
+        .num { background: var(--btn-gray); color: white; }
+        .op { background: var(--btn-orange); color: white; }
+        .special { background: var(--btn-light); color: black; }
+        .double { grid-column: span 2; aspect-ratio: auto; border-radius: 50px; text-align: left; padding-left: 35px; }
+
+        /* --- Spiel Container --- */
+        #game-container { display: none; position: relative; border-radius: 35px; overflow: hidden; box-shadow: 0 0 50px rgba(0,0,0,0.5); }
+        canvas { display: block; background: linear-gradient(to bottom, #4facfe 0%, #00f2fe 100%); }
+        
+        /* --- High-End Game Over Menü --- */
+        #menu-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            background: rgba(0,0,0,0.5); backdrop-filter: blur(8px); color: white; z-index: 10;
+        }
+        #scoreboard {
+            background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.2);
+            padding: 30px; border-radius: 35px; width: 250px; text-align: center;
+            box-shadow: 0 15px 35px rgba(0,0,0,0.3);
+        }
+        .medal { font-size: 60px; margin: 10px 0; filter: drop-shadow(0 0 10px rgba(255,215,0,0.5)); }
+        .btn-menu {
+            margin-top: 15px; padding: 15px; border: none; border-radius: 18px;
+            font-weight: bold; cursor: pointer; font-size: 16px; width: 100%; transition: 0.2s;
+        }
+        .btn-restart { background: var(--btn-orange); color: white; }
+        .btn-back { background: transparent; color: white; border: 1px solid rgba(255,255,255,0.5); margin-top: 10px; }
+        
+        #live-score {
+            position: absolute; top: 40px; width: 100%; text-align: center;
+            font-size: 60px; font-weight: 800; color: white; text-shadow: 0 4px 12px rgba(0,0,0,0.4);
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="calculator">
+        <input type="text" id="display" readonly value="0">
+        <div class="buttons">
+            <button class="special" onclick="clearDisplay()">AC</button>
+            <button class="special">+/-</button>
+            <button class="special">%</button>
+            <button class="op" onclick="addChar('/')">÷</button>
+            <button class="num" onclick="addChar('7')">7</button>
+            <button class="num" onclick="addChar('8')">8</button>
+            <button class="num" onclick="addChar('9')">9</button>
+            <button class="op" onclick="addChar('*')">×</button>
+            <button class="num" onclick="addChar('4')">4</button>
+            <button class="num" onclick="addChar('5')">5</button>
+            <button class="num" onclick="addChar('6')">6</button>
+            <button class="op" onclick="addChar('-')">−</button>
+            <button class="num" onclick="addChar('1')">1</button>
+            <button class="num" onclick="addChar('2')">2</button>
+            <button class="num" onclick="addChar('3')">3</button>
+            <button class="op" onclick="addChar('+')">+</button>
+            <button class="num double" onclick="addChar('0')">0</button>
+            <button class="num" onclick="addChar('.')">,</button>
+            <button class="op" onclick="calculate()">=</button>
+        </div>
+    </div>
+
+    <div id="game-container">
+        <div id="live-score">0</div>
+        <canvas id="flappyCanvas" width="340" height="600"></canvas>
+        <div id="menu-layer">
+            <div id="scoreboard">
+                <h4 style="margin:0; opacity:0.6; letter-spacing: 2px;">GAME OVER</h4>
+                <div id="medal-slot" class="medal">🥉</div>
+                <div style="font-size: 45px; font-weight: 900;" id="final-score">0</div>
+                <p style="opacity:0.5; margin-bottom:20px; font-size: 14px;">BESTE LEISTUNG: <span id="best-score">0</span></p>
+                <button class="btn-menu btn-restart" onclick="resetGame()">NOCHMAL</button>
+                <button class="btn-menu btn-back" onclick="goToCalc()">RECHNER</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const display = document.getElementById('display');
+        const calcUI = document.getElementById('calculator');
+        const gameUI = document.getElementById('game-container');
+        const canvas = document.getElementById('flappyCanvas');
+        const ctx = canvas.getContext('2d');
+        const liveScoreEl = document.getElementById('live-score');
+        const menuLayer = document.getElementById('menu-layer');
+
+        // --- Sound Engine ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(freq, type, duration, vol = 0.1) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration);
+            osc.start(); osc.stop(audioCtx.currentTime + duration);
+        }
+
+        const sounds = {
+            jump: () => playSound(450, 'sine', 0.2),
+            score: () => { playSound(700, 'triangle', 0.1, 0.05); setTimeout(() => playSound(900, 'triangle', 0.1, 0.05), 60); },
+            die: () => playSound(100, 'sawtooth', 0.6, 0.15)
+        };
+
+        // --- Taschenrechner Logik ---
+        function addChar(char) {
+            if (display.value === "0" && char !== ".") display.value = char;
+            else if (char === "." && display.value.includes(".")) return;
+            else display.value += char;
+        }
+        function clearDisplay() { display.value = "0"; }
+        function calculate() {
+            if (display.value === "67") return startFlappyBird();
+            try {
+                let formula = display.value.replace('×', '*').replace('÷', '/').replace('−', '-');
+                display.value = Number(eval(formula).toFixed(8));
+            } catch { display.value = "Error"; }
+        }
+
+        // --- Game Logik ---
+        let bird, pipes, clouds, score, gameRunning, frameCount, animationId;
+        const gravity = 0.23;
+        const jumpPower = -4.9;
+
+        function startFlappyBird() {
+            audioCtx.resume();
+            calcUI.style.display = 'none';
+            gameUI.style.display = 'block';
+            resetGame();
+            window.addEventListener('keydown', (e) => { if(e.code === 'Space') { e.preventDefault(); handleJump(); } });
+            canvas.addEventListener('mousedown', handleJump);
+            canvas.addEventListener('touchstart', (e) => { e.preventDefault(); handleJump(); });
+        }
+
+        function handleJump() {
+            if(gameRunning) { bird.velocity = jumpPower; sounds.jump(); }
+            else if(menuLayer.style.display === 'flex') { resetGame(); }
+        }
+
+        function resetGame() {
+            bird = { x: 70, y: 300, velocity: 0, radius: 14, tilt: 0 };
+            pipes = [];
+            clouds = Array.from({length: 6}, () => ({ x: Math.random() * canvas.width, y: Math.random() * 250, s: 0.2 + Math.random() * 0.4, w: 30 + Math.random() * 40 }));
+            score = 0; frameCount = 0; gameRunning = true;
+            menuLayer.style.display = 'none';
+            liveScoreEl.innerText = "0";
+            if(animationId) cancelAnimationFrame(animationId);
+            gameLoop();
+        }
+
+        function drawBird() {
+            ctx.save();
+            ctx.translate(bird.x, bird.y);
+            bird.tilt = Math.min(Math.PI / 4, Math.max(-Math.PI / 4, bird.velocity * 0.1));
+            ctx.rotate(bird.tilt);
+
+            // Schatten
+            ctx.shadowBlur = 10; ctx.shadowColor = "rgba(0,0,0,0.2)";
+            
+            // Körper
+            let grad = ctx.createRadialGradient(-4, -4, 2, 0, 0, 15);
+            grad.addColorStop(0, "#fff700"); grad.addColorStop(1, "#f1c40f");
+            ctx.fillStyle = grad;
+            ctx.beginPath(); ctx.arc(0, 0, bird.radius, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = "#444"; ctx.lineWidth = 1.5; ctx.stroke();
+
+            // Auge
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = "white"; ctx.beginPath(); ctx.arc(7, -5, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = "black"; ctx.beginPath(); ctx.arc(9, -5, 2, 0, Math.PI * 2); ctx.fill();
+
+            // Flügel
+            ctx.fillStyle = "#f39c12";
+            ctx.beginPath(); ctx.ellipse(-9, 2, 9, 6 + Math.abs(bird.velocity), 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            
+            // Schnabel
+            ctx.fillStyle = "#e67e22";
+            ctx.beginPath(); ctx.moveTo(12, -1); ctx.lineTo(21, 2); ctx.lineTo(12, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+            
+            ctx.restore();
+        }
+
+        function drawPipe(p) {
+            const w = 68;
+            const lipH = 26;
+            let pGrad = ctx.createLinearGradient(p.x, 0, p.x + w, 0);
+            pGrad.addColorStop(0, "#2ecc71"); pGrad.addColorStop(0.4, "#a2e0a2"); pGrad.addColorStop(1, "#27ae60");
+            
+            ctx.fillStyle = pGrad; ctx.strokeStyle = "#1b5e20"; ctx.lineWidth = 2;
+            
+            // Oben
+            ctx.fillRect(p.x, 0, w, p.y); ctx.strokeRect(p.x, 0, w, p.y);
+            ctx.fillRect(p.x - 4, p.y - lipH, w + 8, lipH); ctx.strokeRect(p.x - 4, p.y - lipH, w + 8, lipH);
+            
+            // Unten
+            ctx.fillRect(p.x, p.y + p.gap, w, canvas.height); ctx.strokeRect(p.x, p.y + p.gap, w, canvas.height);
+            ctx.fillRect(p.x - 4, p.y + p.gap, w + 8, lipH); ctx.strokeRect(p.x - 4, p.y + p.gap, w + 8, lipH);
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+            ctx.clearRect(0,0, canvas.width, canvas.height);
+            
+            // Background Elements
+            clouds.forEach(c => {
+                c.x -= c.s; if(c.x < -100) c.x = canvas.width + 50;
+                ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
+                ctx.beginPath(); ctx.ellipse(c.x, c.y, c.w, c.w*0.6, 0, 0, Math.PI*2); ctx.fill();
+            });
+
+            bird.velocity += gravity;
+            bird.y += bird.velocity;
+
+            if (frameCount % 95 === 0) {
+                pipes.push({ x: canvas.width, y: Math.random() * (canvas.height - 320) + 100, gap: 165, passed: false });
+            }
+
+            for (let i = pipes.length - 1; i >= 0; i--) {
+                let p = pipes[i]; p.x -= 3.2;
+                drawPipe(p);
+
+                // Kollision (leicht verkleinerte Hitbox für Fairness)
+                if (bird.x + 10 > p.x && bird.x - 10 < p.x + 68) {
+                    if (bird.y - 10 < p.y || bird.y + 10 > p.y + p.gap) triggerGameOver();
+                }
+                if (!p.passed && p.x < bird.x) { p.passed = true; score++; liveScoreEl.innerText = score; sounds.score(); }
+                if (p.x < -100) pipes.splice(i, 1);
+            }
+
+            drawBird();
+            if (bird.y > canvas.height + 20 || bird.y < -20) triggerGameOver();
+
+            if (gameRunning) { frameCount++; animationId = requestAnimationFrame(gameLoop); }
+        }
+
+        function triggerGameOver() {
+            gameRunning = false;
+            sounds.die();
+            let high = localStorage.getItem('fb_high') || 0;
+            if(score > high) localStorage.setItem('fb_high', score);
+            document.getElementById('final-score').innerText = score;
+            document.getElementById('best-score').innerText = localStorage.getItem('fb_high');
+            const m = document.getElementById('medal-slot');
+            m.innerText = score >= 30 ? "🥇" : score >= 15 ? "🥈" : score >= 5 ? "🥉" : "☁️";
+            menuLayer.style.display = 'flex';
+        }
+
+        function goToCalc() { gameUI.style.display = 'none'; calcUI.style.display = 'block'; display.value = "0"; }
+    </script>
+</body>
+</html>
